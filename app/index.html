@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FairFill — Every scheduled stock buy, proven fair</title>
+<style>
+  :root { --bg:#0b0e14; --card:#141926; --line:#232b3d; --txt:#e8ecf3; --dim:#8b96ab; --acc:#4f8cff; --good:#3fb96f; --bad:#e5604f; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:28px 20px 8px; max-width:1060px; margin:0 auto; }
+  h1 { margin:0; font-size:34px; letter-spacing:-0.5px; }
+  h1 span { color:var(--acc); }
+  .tag { color:var(--dim); margin-top:6px; font-size:16px; max-width:720px; line-height:1.45; }
+  .badge { display:inline-block; font-size:12px; border:1px solid var(--line); border-radius:999px; padding:2px 10px; color:var(--dim); margin-left:8px; vertical-align:middle; }
+  main { max-width:1060px; margin:0 auto; padding:16px 20px 48px; display:grid; gap:16px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .card .k { color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:0.08em; }
+  .card .v { font-size:24px; margin-top:6px; font-variant-numeric:tabular-nums; }
+  .card .s { color:var(--dim); font-size:13px; margin-top:4px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; }
+  h2 { margin:0 0 6px; font-size:19px; }
+  .sub { color:var(--dim); font-size:14px; margin:0 0 12px; line-height:1.5; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--dim); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:0.05em; }
+  .scroll { overflow-x:auto; }
+  a { color:var(--acc); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  button { background:var(--acc); color:#fff; border:0; border-radius:8px; padding:9px 16px; font-size:14px; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--txt); }
+  button:disabled { opacity:0.5; cursor:default; }
+  input, select { background:#0d1119; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:9px 10px; font-size:14px; width:100%; }
+  label { font-size:13px; color:var(--dim); display:block; margin-bottom:5px; }
+  .form { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; align-items:end; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .pos { color:var(--good); } .neg { color:var(--bad); }
+  .mono { font-family:ui-monospace,Menlo,monospace; font-size:12.5px; }
+  footer { color:var(--dim); font-size:13px; max-width:1060px; margin:0 auto; padding:0 20px 40px; line-height:1.6; }
+  #status { font-size:13.5px; color:var(--dim); min-height:18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fair<span>Fill</span><span class="badge">Base Sepolia testnet</span></h1>
+  <p class="tag">A public dollar-cost-averaging agent for tokenized stocks. Fund a plan once, the agent buys on schedule, and <b>every buy is recorded onchain with the price you got and the official Chainlink NAV at that moment</b> — so anyone can check that no fill was overcharged. Anyone can create a plan, and anyone can trigger a due buy.</p>
+</header>
+
+<main>
+  <div class="cards">
+    <div class="card"><div class="k">TSLA NAV (Chainlink)</div><div class="v" id="mNav">…</div><div class="s">Real feed on Base mainnet, mirrored live to Sepolia</div></div>
+    <div class="card"><div class="k">Pool price (AMM)</div><div class="v" id="mSpot">…</div><div class="s">What a buy actually pays right now</div></div>
+    <div class="card"><div class="k">Deviation</div><div class="v" id="mDev">…</div><div class="s">Buys halt if price strays &gt;5% from NAV</div></div>
+    <div class="card"><div class="k">Plans / Fills</div><div class="v" id="mCounts">…</div><div class="s" id="mVol">…</div></div>
+  </div>
+
+  <section>
+    <h2>Create a plan</h2>
+    <p class="sub">You need a wallet on Base Sepolia and some test dollars. The faucet gives 1,000 tUSD per hour. Your tUSD for all buys is escrowed in the contract up front; unspent escrow is refundable any time by cancelling. Bought stock goes straight to your wallet at each buy.</p>
+    <div class="form">
+      <div><label>Wallet</label><button id="btnConnect" style="width:100%">Connect wallet</button></div>
+      <div><label>Test dollars</label><button id="btnFaucet" class="ghost" style="width:100%">Get 1,000 tUSD</button></div>
+      <div><label>Amount per buy (tUSD)</label><input id="inPer" type="number" value="50" min="1"></div>
+      <div><label>Every</label><select id="inInt">
+        <option value="60">1 minute (demo)</option>
+        <option value="300">5 minutes (demo)</option>
+        <option value="86400">1 day</option>
+        <option value="604800" selected>1 week</option>
+        <option value="2592000">30 days</option>
+      </select></div>
+      <div><label>Number of buys</label><input id="inBuys" type="number" value="4" min="1" max="1000"></div>
+      <div><button id="btnCreate" style="width:100%">Create plan</button></div>
+    </div>
+    <p id="status"></p>
+    <div class="row">
+      <button id="btnPoke" class="ghost">Trigger all due buys (anyone can)</button>
+      <span class="sub" style="margin:0">Due buys can be triggered by anyone — the agent has no privileged executor.</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Public ledger — every fill, priced against NAV</h2>
+    <p class="sub">Read straight from the FairFill contract. No server, no edits possible.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>#</th><th>Time</th><th>Plan</th><th>Owner</th><th>Triggered by</th><th>Spent</th><th>Got (mTSLA)</th><th>Exec price</th><th>NAV</th><th>vs NAV</th><th>Tx</th></tr></thead>
+      <tbody id="fillsBody"><tr><td colspan="11">Loading…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>All plans</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>#</th><th>Owner</th><th>Per buy</th><th>Interval</th><th>Progress</th><th>Escrow left</th><th>Next buy</th><th>Status</th></tr></thead>
+      <tbody id="plansBody"><tr><td colspan="8">Loading…</td></tr></tbody>
+    </table></div>
+  </section>
+</main>
+
+<footer>
+  Contracts on Base Sepolia: FairFill <a class="mono" id="lnkFF" target="_blank" rel="noopener"></a> · AMM <a class="mono" id="lnkAMM" target="_blank" rel="noopener"></a> · NAV feed <a class="mono" id="lnkFeed" target="_blank" rel="noopener"></a><br>
+  Testnet mirror: the stock (mTSLA), dollars (tUSD) and pool are test assets on Base Sepolia. The NAV is the <b>real</b> Chainlink TSLA/USD NAV read from Base mainnet (feed <span class="mono">0xFaf869185383a24F8cb00e27BdA6b63B9905DCb4</span>, token TSLAc <span class="mono">0xb2000000000000000000001e800a7f5189430cD0</span>) and mirrored onchain by the keeper. Nothing here is real money or investment advice.
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<script src="config.js"></script>
+<script>
+const C = window.FAIRFILL_CONFIG;
+const EXPLORER = "https://sepolia.basescan.org";
+const RPC = "https://sepolia.base.org";
+const FF_ABI = [
+  "function createPlan(uint256,uint64,uint32) returns (uint256)",
+  "function cancelPlan(uint256)",
+  "function poke(uint256) returns (uint256)",
+  "function planCount() view returns (uint256)",
+  "function fillCount() view returns (uint256)",
+  "function getPlan(uint256) view returns (address,uint256,uint64,uint32,uint32,uint64,uint256,bool)",
+  "function getFill(uint256) view returns (uint256,address,address,uint256,uint256,uint256,uint256,int256,uint64)",
+  "function isDue(uint256) view returns (bool)",
+  "function navPrice() view returns (uint256)"
+];
+const AMM_ABI = ["function spotPrice() view returns (uint256)"];
+const USD_ABI = ["function faucet()", "function approve(address,uint256) returns (bool)", "function balanceOf(address) view returns (uint256)", "function allowance(address,address) view returns (uint256)"];
+
+const read = new ethers.JsonRpcProvider(RPC);
+const ff = new ethers.Contract(C.fairfill, FF_ABI, read);
+const amm = new ethers.Contract(C.amm, AMM_ABI, read);
+const usd = new ethers.Contract(C.usd, USD_ABI, read);
+
+const $ = (id) => document.getElementById(id);
+const px = (v) => "$" + (Number(v) / 1e8).toFixed(3);
+const usdFmt = (v) => (Number(v) / 1e6).toFixed(2);
+const short = (a) => a.slice(0, 6) + "…" + a.slice(-4);
+const txLink = (h) => EXPLORER + "/tx/" + h;
+const addrLink = (a) => EXPLORER + "/address/" + a;
+
+$("lnkFF").textContent = short(C.fairfill); $("lnkFF").href = addrLink(C.fairfill);
+$("lnkAMM").textContent = short(C.amm); $("lnkAMM").href = addrLink(C.amm);
+$("lnkFeed").textContent = short(C.feed); $("lnkFeed").href = addrLink(C.feed);
+
+let signer = null, account = null;
+
+async function refresh() {
+  try {
+    const [nav, spot, pc, fc] = await Promise.all([ff.navPrice(), amm.spotPrice(), ff.planCount(), ff.fillCount()]);
+    $("mNav").textContent = px(nav);
+    $("mSpot").textContent = px(spot);
+    const dev = (Number(spot) - Number(nav)) / Number(nav) * 100;
+    const devEl = $("mDev");
+    devEl.textContent = (dev >= 0 ? "+" : "") + dev.toFixed(2) + "%";
+    devEl.className = "v " + (Math.abs(dev) < 1 ? "pos" : "neg");
+    $("mCounts").textContent = pc.toString() + " / " + fc.toString();
+
+    let vol = 0n;
+    const fRows = [];
+    const n = Number(fc);
+    for (let i = n - 1; i >= 0; i--) {
+      const f = await ff.getFill(i);
+      vol += f[3];
+      const d = Number(f[7]) / 100;
+      fRows.push(`<tr><td>${i}</td><td>${new Date(Number(f[8]) * 1000).toLocaleTimeString()}</td><td>${f[0]}</td>` +
+        `<td><a href="${addrLink(f[1])}" target="_blank" rel="noopener">${short(f[1])}</a></td>` +
+        `<td><a href="${addrLink(f[2])}" target="_blank" rel="noopener">${short(f[2])}</a></td>` +
+        `<td>${usdFmt(f[3])} tUSD</td><td>${(Number(f[4]) / 1e8).toFixed(6)}</td>` +
+        `<td>${px(f[5])}</td><td>${px(f[6])}</td>` +
+        `<td class="${d >= 0 ? "neg" : "pos"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}%</td>` +
+        `<td><a href="${EXPLORER}/address/${C.fairfill}" target="_blank" rel="noopener">view</a></td></tr>`);
+    }
+    $("fillsBody").innerHTML = fRows.length ? fRows.join("") : '<tr><td colspan="11">No fills yet — create a plan and trigger the first buy.</td></tr>';
+    $("mVol").textContent = "Total bought so far: " + usdFmt(vol) + " tUSD";
+
+    const pRows = [];
+    const m = Number(pc);
+    for (let i = 0; i < m; i++) {
+      const p = await ff.getPlan(i);
+      const due = p[7] && (await ff.isDue(i));
+      pRows.push(`<tr><td>${i}</td><td><a href="${addrLink(p[0])}" target="_blank" rel="noopener">${short(p[0])}</a></td>` +
+        `<td>${usdFmt(p[1])} tUSD</td><td>${Number(p[2])}s</td><td>${p[4]} / ${p[3]}</td>` +
+        `<td>${usdFmt(p[6])} tUSD</td><td>${p[7] ? (due ? "due now" : new Date(Number(p[5]) * 1000).toLocaleTimeString()) : "—"}</td>` +
+        `<td>${p[7] ? (due ? "active · due" : "active") : "finished"}</td></tr>`);
+    }
+    $("plansBody").innerHTML = pRows.length ? pRows.join("") : '<tr><td colspan="8">No plans yet.</td></tr>';
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function setStatus(t) { $("status").textContent = t; }
+
+async function connect() {
+  if (!window.ethereum) { setStatus("No wallet found. Open this page in a wallet browser (e.g. MetaMask)."); return null; }
+  const provider = new ethers.BrowserProvider(window.ethereum);
+  await provider.send("eth_requestAccounts", []);
+  try {
+    await provider.send("wallet_switchEthereumChain", [{ chainId: "0x14a34" }]);
+  } catch (e) {
+    await provider.send("wallet_addEthereumChain", [{
+      chainId: "0x14a34", chainName: "Base Sepolia",
+      nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+      rpcUrls: [RPC], blockExplorerUrls: [EXPLORER]
+    }]);
+  }
+  signer = await provider.getSigner();
+  account = await signer.getAddress();
+  $("btnConnect").textContent = short(account);
+  return signer;
+}
+
+$("btnConnect").onclick = async () => { await connect(); };
+$("btnFaucet").onclick = async () => {
+  if (!signer) await connect(); if (!signer) return;
+  setStatus("Requesting test dollars…");
+  try { const tx = await usd.connect(signer).faucet(); await tx.wait(); setStatus("Got 1,000 tUSD. Tx: " + tx.hash); }
+  catch (e) { setStatus("Faucet failed (one per hour per wallet): " + (e.shortMessage || e.message)); }
+};
+$("btnCreate").onclick = async () => {
+  if (!signer) await connect(); if (!signer) return;
+  const per = BigInt(Math.round(parseFloat($("inPer").value) * 1e6));
+  const interval = parseInt($("inInt").value);
+  const buys = parseInt($("inBuys").value);
+  if (!per || !buys) { setStatus("Enter an amount and number of buys."); return; }
+  const total = per * BigInt(buys);
+  setStatus("Approving escrow…");
+  try {
+    const wusd = usd.connect(signer);
+    const allow = await wusd.allowance(account, C.fairfill);
+    if (allow < total) { const t1 = await wusd.approve(C.fairfill, total); await t1.wait(); }
+    setStatus("Creating plan…");
+    const tx = await ff.connect(signer).createPlan(per, interval, buys);
+    await tx.wait();
+    setStatus("Plan created. Tx: " + tx.hash + " — the first buy is due immediately, trigger it below or wait for any keeper.");
+    refresh();
+  } catch (e) { setStatus("Create failed: " + (e.shortMessage || e.message)); }
+};
+$("btnPoke").onclick = async () => {
+  if (!signer) await connect(); if (!signer) return;
+  setStatus("Scanning for due buys…");
+  try {
+    const m = Number(await ff.planCount());
+    let poked = 0;
+    for (let i = 0; i < m; i++) {
+      if (await ff.isDue(i)) { const tx = await ff.connect(signer).poke(i); await tx.wait(); poked++; }
+    }
+    setStatus(poked ? "Triggered " + poked + " due buy(s)." : "No buys are due right now.");
+    refresh();
+  } catch (e) { setStatus("Poke failed: " + (e.shortMessage || e.message)); }
+};
+
+refresh();
+setInterval(refresh, 20000);
+</script>
+</body>
+</html>
